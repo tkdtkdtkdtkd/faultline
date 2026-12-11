@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>faultline | Execution Visualizer</title>
+<style>
+  :root {
+    --bg: #0b1120; --surface: #131c31; --surface2: #1c2842; --border: #2a3958;
+    --text: #e2e8f0; --muted: #8b9bb4; --accent: #38bdf8; --green: #34d399;
+    --amber: #fbbf24; --red: #f87171; --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); font-size: 13px; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  header h1 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #0284c7; color: #fff; font-weight: 600; }
+  .layout { display: grid; grid-template-columns: 340px 1fr 380px; height: calc(100vh - 53px); }
+  .pane { border-right: 1px solid var(--border); overflow-y: auto; padding: 14px; }
+  .pane:last-child { border-right: none; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 10px; }
+  .preset-btn { width: 100%; text-align: left; background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; border-radius: 6px; margin-bottom: 6px; cursor: pointer; }
+  .preset-btn:hover { border-color: var(--accent); }
+  .preset-btn.active { border-color: var(--accent); background: rgba(56,189,248,0.12); }
+  .preset-title { font-weight: 600; font-size: 12px; }
+  .preset-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  label { display: block; font-size: 11px; color: var(--muted); margin: 8px 0 3px; }
+  input, textarea { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 6px 8px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 12px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .run-btn { width: 100%; margin-top: 12px; padding: 9px; background: var(--green); color: #052e16; border: none; border-radius: 6px; font-weight: 700; cursor: pointer; }
+  .run-btn:hover { opacity: 0.9; }
+  .scrubber { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 12px; }
+  .scrubber button { background: var(--surface2); border: 1px solid var(--border); color: var(--text); padding: 4px 10px; border-radius: 4px; cursor: pointer; }
+  .scrubber input[type=range] { flex: 1; }
+  .trace-row { display: grid; grid-template-columns: 36px 1fr 72px; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px; cursor: pointer; border: 1px solid transparent; font-family: ui-monospace, monospace; font-size: 11.5px; }
+  .trace-row:hover { background: var(--surface2); }
+  .trace-row.selected { background: rgba(56,189,248,0.15); border-color: var(--accent); }
+  .kind-badge { font-size: 10px; padding: 1px 5px; border-radius: 3px; font-weight: 700; text-transform: uppercase; margin-right: 6px; }
+  .k-call { background: rgba(56,189,248,0.2); color: var(--accent); }
+  .k-loop_iter { background: rgba(167,139,250,0.2); color: var(--purple); }
+  .k-branch { background: rgba(251,191,36,0.2); color: var(--amber); }
+  .k-sql { background: rgba(52,211,153,0.2); color: var(--green); }
+  .dur { text-align: right; color: var(--muted); font-size: 11px; }
+  .bar-wrap { height: 4px; background: var(--bg); border-radius: 2px; margin-top: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--accent); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 12px; }
+  .kv { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(42,57,88,0.5); font-family: ui-monospace, monospace; font-size: 11.5px; gap: 8px; }
+  .kv:last-child { border-bottom: none; }
+  .type-tag { color: var(--purple); font-size: 10.5px; }
+  .diff-add { color: var(--green); }
+  .diff-chg { color: var(--amber); }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: ui-monospace, monospace; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>faultline <span class="pill">Execution Visualizer</span></h1>
+  <div style="color: var(--muted); font-size: 12px;">Live instrumentation &bull; Scrub with &larr; / &rarr; keys &bull; <a href="/" style="color: var(--accent);">Dashboard</a></div>
+</header>
+
+<div class="layout">
+  <div class="pane">
+    <h2>Guided Presets (100% Coverage)</h2>
+    <div id="presets"></div>
+
+    <h2 style="margin-top: 16px;">Custom Input Sandbox</h2>
+    <div id="presetExplain" style="font-size: 11.5px; color: var(--accent); margin-bottom: 8px;"></div>
+    <label>Service ID</label>
+    <input id="inService" value="checkout-service">
+    <div class="row2">
+      <div><label>Metric Name</label><input id="inMetric" value="error_rate_pct"></div>
+      <div><label>Z-Threshold</label><input id="inZ" type="number" step="0.1" value="3.0"></div>
+    </div>
+    <div class="row2">
+      <div><label>Min Baseline</label><input id="inMinBase" type="number" value="8"></div>
+      <div><label>Window Size</label><input id="inWin" type="number" value="20"></div>
+    </div>
+    <div class="row2">
+      <div><label>Lookback (m)</label><input id="inLookback" type="number" value="15"></div>
+      <div><label>Lookahead (m)</label><input id="inLookahead" type="number" value="5"></div>
+    </div>
+    <label>Metric Values (comma-separated, blank = simulator)</label>
+    <textarea id="inValues" rows="2" placeholder="0.5, 0.4, 0.6, ..."></textarea>
+    <label>Logs JSON (optional)</label>
+    <textarea id="inLogs" rows="2" placeholder='[{"severity":"ERROR","message":"timeout","trace_id":"t1"}]'></textarea>
+    <label>Deployments JSON (optional)</label>
+    <textarea id="inDeploys" rows="2" placeholder='[{"release_version":"v2.5.0","minutes_ago":10}]'></textarea>
+    <button class="run-btn" onclick="executeRun()">Run &amp; Trace</button>
+  </div>
+
+  <div class="pane">
+    <div class="scrubber">
+      <button onclick="step(-1)">&larr; Prev</button>
+      <button onclick="togglePlay()" id="playBtn">Play</button>
+      <button onclick="step(1)">Next &rarr;</button>
+      <input type="range" id="scrubRange" min="0" max="0" value="0" oninput="selectStep(parseInt(this.value))">
+      <span id="stepCounter" style="font-family: ui-monospace, monospace; font-size: 11.5px; min-width: 70px; text-align: right;">0 / 0</span>
+    </div>
+    <h2>Execution Timeline &amp; Waterfall</h2>
+    <div id="timeline"></div>
+  </div>
+
+  <div class="pane">
+    <h2>Step State, Variables &amp; Diffs</h2>
+    <div class="box" id="stepInspector"><span style="color: var(--muted);">Run a preset or custom input to inspect state.</span></div>
+
+    <h2>SQLite Storage &amp; Queries</h2>
+    <div class="box" id="dbInspector"><span style="color: var(--muted);">No DB activity yet.</span></div>
+
+    <h2>Investigation Output</h2>
+    <div class="box" id="reportInspector"><span style="color: var(--muted);">No report yet.</span></div>
+  </div>
+</div>
+
+<script>
+const PRESETS = [
+  {
+    id: "sim_happy",
+    title: "1. Post-Deploy DB Pool Exhaustion",
+    desc: "Full simulator: anomaly spike + deploy + trace expansion + historical match.",
+    explain: "Triggers rolling z-score spike, deploy correlation, trace_id expansion, HYP-1 deploy branch, and INC-2023-01 retrieval.",
+    payload: { use_simulator: true, service_id: "checkout-service", metric_name: "error_rate_pct", z_threshold: 3.0, min_baseline_samples: 8 }
+  },
+  {
+    id: "short_series",
+    title: "2. Insufficient Baseline Samples",
+    desc: "len(data_points) < min_baseline_samples early return.",
+    explain: "Triggers min_baseline_samples_guard branch in AnomalyDetector, returning [] anomalies and falling back to latest metric timestamp.",
+    payload: { use_simulator: false, service_id: "checkout-service", metric_name: "error_rate_pct", z_threshold: 3.0, min_baseline_samples: 8, metric_values: [0.5, 0.6, 0.4, 0.5] }
+  },
+  {
+    id: "flat_baseline",
+    title: "3. Flat Baseline + Tiny Jitter",
+    desc: "std == 0 triggers effective_std = 1e-6 floor.",
+    explain: "Demonstrates the std > 1e-6 guard: a 0.01 change after 10 identical 0.5 values yields z_score = 10000.0.",
+    payload: { use_simulator: false, service_id: "checkout-service", metric_name: "error_rate_pct", z_threshold: 3.0, min_baseline_samples: 8, metric_values: [0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.51] }
+  },
+  {
+    id: "errors_no_deploy",
+    title: "4. Errors Without Deployment",
+    desc: "Hits elif errors branch in InvestigationEngine.",
+    explain: "No deployment in window; InvestigationEngine takes the elif errors branch and prescribes log/trace grep diagnostics.",
+    payload: { use_simulator: false, service_id: "checkout-service", metric_name: "error_rate_pct", z_threshold: 3.0, min_baseline_samples: 5, metric_values: [0.5,0.4,0.6,0.5,0.5,0.4,12.0], logs: [{severity:"ERROR", message:"Redis connection refused", trace_id:"tr-99", minutes_ago:1}], deployments: [] }
+  },
+  {
+    id: "healthy",
+    title: "5. Healthy Traffic (No Anomalies/Errors)",
+    desc: "Zero hypotheses generated, citation_coverage = 1.0.",
+    explain: "Exercises the healthy path where neither anomalies nor errors exist.",
+    payload: { use_simulator: false, service_id: "checkout-service", metric_name: "error_rate_pct", z_threshold: 3.0, min_baseline_samples: 5, metric_values: [0.5,0.4,0.6,0.5,0.5,0.4,0.5], logs: [], deployments: [] }
+  },
+  {
+    id: "drop_anomaly",
+    title: "6. Drop Anomaly (Negative Z-Score)",
+    desc: "Sudden traffic drop triggers direction = 'drop'.",
+    explain: "Tests negative z-score branch where observed_value drops sharply below baseline_mean.",
+    payload: { use_simulator: false, service_id: "checkout-service", metric_name: "throughput_rps", z_threshold: 3.0, min_baseline_samples: 6, metric_values: [100,102,98,101,99,100,101,5] }
+  },
+  {
+    id: "trace_expand",
+    title: "7. Cross-Service Trace Expansion",
+    desc: "Shared trace_id pulls CRITICAL log from auth-service.",
+    explain: "auth-service is not in service_dependencies, but shares trace_id 'tr-cross' with checkout-service, expanding affected_services.",
+    payload: { use_simulator: false, service_id: "checkout-service", metric_name: "error_rate_pct", z_threshold: 3.0, min_baseline_samples: 5, metric_values: [0.5,0.4,0.6,0.5,0.5,15.0], logs: [{service_id:"checkout-service", severity:"ERROR", message:"Auth check failed", trace_id:"tr-cross", minutes_ago:1}, {service_id:"auth-service", severity:"CRITICAL", message:"JWT signing key missing", trace_id:"tr-cross", minutes_ago:1}] }
+  },
+  {
+    id: "missing_404",
+    title: "8. Missing Metric Series (404)",
+    desc: "Empty metric query returns 404 early.",
+    explain: "Exercises the not series guard in the investigation pipeline.",
+    payload: { use_simulator: false, service_id: "unknown-service", metric_name: "error_rate_pct", metric_values: [] }
+  }
+];
+
+let traceData = [];
+let currentIdx = 0;
+let playTimer = null;
+let useSimFlag = true;
+
+function renderPresets() {
+  const el = document.getElementById("presets");
+  el.innerHTML = PRESETS.map((p, i) => `
+    <button class="preset-btn" id="pbtn-${i}" onclick="selectPreset(${i})">
+      <div class="preset-title">${p.title}</div>
+      <div class="preset-desc">${p.desc}</div>
+    </button>
+  `).join("");
+}
+
+function selectPreset(i) {
+  document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
+  document.getElementById(`pbtn-${i}`).classList.add("active");
+  const p = PRESETS[i];
+  const d = p.payload;
+  useSimFlag = !!d.use_simulator;
+  document.getElementById("presetExplain").textContent = p.explain;
+  document.getElementById("inService").value = d.service_id || "checkout-service";
+  document.getElementById("inMetric").value = d.metric_name || "error_rate_pct";
+  document.getElementById("inZ").value = d.z_threshold ?? 3.0;
+  document.getElementById("inMinBase").value = d.min_baseline_samples ?? 8;
+  document.getElementById("inWin").value = d.baseline_window_size ?? 20;
+  document.getElementById("inLookback").value = d.lookback_minutes ?? 15;
+  document.getElementById("inLookahead").value = d.lookahead_minutes ?? 5;
+  document.getElementById("inValues").value = d.metric_values ? d.metric_values.join(", ") : "";
+  document.getElementById("inLogs").value = d.logs ? JSON.stringify(d.logs) : "";
+  document.getElementById("inDeploys").value = d.deployments ? JSON.stringify(d.deployments) : "";
+  executeRun();
+}
+
+async function executeRun() {
+  const rawVals = document.getElementById("inValues").value.trim();
+  const rawLogs = document.getElementById("inLogs").value.trim();
+  const rawDeps = document.getElementById("inDeploys").value.trim();
+
+  const body = {
+    service_id: document.getElementById("inService").value.trim(),
+    metric_name: document.getElementById("inMetric").value.trim(),
+    z_threshold: parseFloat(document.getElementById("inZ").value),
+    min_baseline_samples: parseInt(document.getElementById("inMinBase").value),
+    baseline_window_size: parseInt(document.getElementById("inWin").value),
+    lookback_minutes: parseInt(document.getElementById("inLookback").value),
+    lookahead_minutes: parseInt(document.getElementById("inLookahead").value),
+    use_simulator: rawVals === "" && rawLogs === "" && rawDeps === "" ? useSimFlag : false,
+    metric_values: rawVals ? rawVals.split(",").map(s => parseFloat(s.trim())).filter(n => !isNaN(n)) : (useSimFlag ? null : []),
+    logs: rawLogs ? JSON.parse(rawLogs) : null,
+    deployments: rawDeps ? JSON.parse(rawDeps) : null,
+  };
+
+  const res = await fetch("/api/v1/visualize/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  traceData = data.trace || [];
+  const maxDur = Math.max(1, ...traceData.map(e => e.duration_us || 0.1));
+
+  document.getElementById("timeline").innerHTML = traceData.map((e, idx) => {
+    const pct = Math.max(2, Math.min(100, ((e.duration_us || 0.1) / maxDur) * 100));
+    const indent = (e.depth || 0) * 14;
+    return `
+      <div class="trace-row" id="trow-${idx}" onclick="selectStep(${idx})">
+        <div style="color: var(--muted);">#${idx}</div>
+        <div style="padding-left: ${indent}px;">
+          <span class="kind-badge k-${e.kind}">${e.kind}</span>${e.name}
+          <div class="bar-wrap"><div class="bar-fill" style="width:${pct}%"></div></div>
+        </div>
+        <div class="dur">${e.duration_us.toFixed(1)} &mu;s</div>
+      </div>
+    `;
+  }).join("");
+
+  const range = document.getElementById("scrubRange");
+  range.max = Math.max(0, traceData.length - 1);
+  selectStep(0);
+  renderDB(data.db_state || [], data.sql_queries || []);
+  renderReport(data);
+}
+
+function selectStep(idx) {
+  if (!traceData.length) return;
+  currentIdx = Math.max(0, Math.min(traceData.length - 1, idx));
+  document.querySelectorAll(".trace-row").forEach(r => r.classList.remove("selected"));
+  const row = document.getElementById(`trow-${currentIdx}`);
+  if (row) { row.classList.add("selected"); row.scrollIntoView({ block: "nearest" }); }
+  document.getElementById("scrubRange").value = currentIdx;
+  document.getElementById("stepCounter").textContent = `${currentIdx + 1} / ${traceData.length}`;
+
+  const ev = traceData[currentIdx];
+  let html = `<div style="margin-bottom:8px;"><strong>${ev.name}</strong> <span class="kind-badge k-${ev.kind}">${ev.kind}</span><br><span style="color:var(--muted);font-size:11px;">start: ${ev.start_us} &mu;s &bull; dur: ${ev.duration_us} &mu;s</span></div>`;
+  if (ev.condition) {
+    html += `<div style="margin-bottom:8px; color:var(--amber);">Branch: <code>${ev.condition}</code> &rarr; <strong>${ev.taken}</strong></div>`;
+  }
+  if (ev.query) {
+    html += `<div style="margin-bottom:8px; color:var(--green); font-family:monospace; font-size:11px;">${ev.query} (rows: ${ev.row_count})</div>`;
+  }
+  const vars = ev.variables || {};
+  const keys = Object.keys(vars);
+  if (keys.length) {
+    html += `<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">VARIABLES</div>`;
+    html += keys.map(k => {
+      const v = vars[k];
+      const sz = v.size !== null ? `[${v.size}]` : "";
+      return `<div class="kv"><span>${k} <span class="type-tag">${v.type}${sz}</span></span><span>${JSON.stringify(v.preview)}</span></div>`;
+    }).join("");
+  }
+  const diffs = ev.diff || {};
+  const dKeys = Object.keys(diffs);
+  if (dKeys.length) {
+    html += `<div style="font-size:11px;color:var(--muted);margin:8px 0 4px;">STATE DIFFS</div>`;
+    html += dKeys.map(k => {
+      const d = diffs[k];
+      if (d.status === "added") return `<div class="kv diff-add"><span>+ ${k}</span><span>${JSON.stringify(d.after)}</span></div>`;
+      return `<div class="kv diff-chg"><span>~ ${k}</span><span>${JSON.stringify(d.before)} &rarr; ${JSON.stringify(d.after)}</span></div>`;
+    }).join("");
+  }
+  document.getElementById("stepInspector").innerHTML = html;
+}
+
+function renderDB(tables, queries) {
+  let html = `<table><tr><th>Table</th><th>Rows</th><th>Columns</th></tr>`;
+  html += tables.map(t => `<tr><td>${t.table}</td><td>${t.row_count}</td><td>${t.columns.map(c => c.name).join(", ")}</td></tr>`).join("");
+  html += `</table><div style="font-size:11px;color:var(--muted);margin:8px 0 4px;">SQL QUERIES (${queries.length})</div>`;
+  html += queries.map(q => `<div class="kv"><span>${q.operation} ${q.table} (${q.row_count} rows)</span><span>${q.duration_us} &mu;s</span></div>`).join("");
+  document.getElementById("dbInspector").innerHTML = html;
+}
+
+function renderReport(data) {
+  if (data.error) {
+    document.getElementById("reportInspector").innerHTML = `<span style="color:var(--red);">HTTP ${data.status_code}: ${data.error}</span>`;
+    return;
+  }
+  const r = data.report;
+  document.getElementById("reportInspector").innerHTML = `
+    <div class="kv"><span>Facts</span><span>${r.observed_facts.length}</span></div>
+    <div class="kv"><span>Hypotheses</span><span>${r.hypotheses.length}</span></div>
+    <div class="kv"><span>Citation Coverage</span><span>${(r.citation_coverage * 100).toFixed(1)}%</span></div>
+    <div class="kv"><span>Past Incidents Matched</span><span>${r.similar_past_incidents.length}</span></div>
+  `;
+}
+
+function step(delta) { selectStep(currentIdx + delta); }
+
+function togglePlay() {
+  if (playTimer) {
+    clearInterval(playTimer);
+    playTimer = null;
+    document.getElementById("playBtn").textContent = "Play";
+  } else {
+    document.getElementById("playBtn").textContent = "Pause";
+    playTimer = setInterval(() => {
+      if (currentIdx >= traceData.length - 1) { togglePlay(); return; }
+      step(1);
+    }, 250);
+  }
+}
+
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.key === "ArrowRight") step(1);
+  if (e.key === "ArrowLeft") step(-1);
+});
+
+renderPresets();
+selectPreset(0);
+</script>
+</body>
+</html>
